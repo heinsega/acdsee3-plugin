@@ -1,0 +1,20 @@
+[package]
+name = "svg_core"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "svg_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+resvg = { version = "=0.51.0", default-features = true }
+usvg = { version = "=0.51.0", default-features = true }
+imagesize = "=0.15.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = false

@@ -1,0 +1,44 @@
+# 构建工具 / 下载缓存
+_gitdl/
+ziglang/
+*.whl
+__pycache__/
+*.pyc
+
+# 构建中间物
+*.pdb
+*.lib
+*.exp
+*.obj
+*.o
+*.a
+*.rmeta
+*.rlib
+*.bmp
+*.log
+out/
+target/
+
+# 插件发布产物与共享依赖二进制
+**/dist/
+**/dist-*/
+**/lib/*.dll.a
+**/out/
+# 第三方共享依赖目录（仅本地构建使用，不入公开仓库）
+dll_lcms2/
+dll_heif/
+dll_libraw/
+IDE_svg/core/target/
+IDE_svg/tests/
+*测试记录*.md
+**/*.apl
+**/*.dll
+**/*.exe
+
+# 防止非仓库目录被误拷入
+originals/
+release/
+tools/
+docs/
+testdata/
+.github/
