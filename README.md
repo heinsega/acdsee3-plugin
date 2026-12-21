@@ -1,10 +1,9 @@
 # acdsee-3x-plugin
 
-非官方的 ACDSee 3.1（32 位）第三方便携插件源码仓库。
+为经典的ACDSee 3.x提供现代化支持。
 
-- 本项目与 ACD Systems 无任何关联，未获其官方认可。
 - 仓库不包含任何 ACDSee 原厂二进制、安装包或授权文件；使用本项目需要自行合法安装 ACDSee 3.1（32 位）。
-- 仓库只收录源码、构建脚本、图标、说明与许可文本；`.apl`、`.dll`、`.exe`、`dist*` 等构建产物不进入仓库，发布时另行提供 Release 包。
+- 仓库只收录源码、构建脚本、图标、说明与许可文本；`.apl`、`.dll`、`.exe`、`dist*` 等构建产物不进入仓库，发布时另行提供 Release 包
 
 ## 插件一览
 
@@ -28,7 +27,6 @@
 - 根目录存放 `README.md`、`LICENSE`、`THIRD-PARTY-NOTICES.md`、`.gitignore`。
 - 每个插件目录下保留 `src\`、`icons\`、`build.ps1`（如适用）、`README.md` 和必要的测试说明。
 - 不提交 `dist\` / `dist-*\`、`lib\*.dll.a`、`out\`、`target\`、`release\`、`originals\`、`testdata\`、`tools\`、`docs\`，也不提交第三方共享依赖目录 `dll_lcms2`、`dll_heif`、`dll_libraw`。
-- 首次提交按白名单逐目录挑选；禁止 `git add -A`。
 
 ## 构建
 
