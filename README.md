@@ -1,46 +1,49 @@
-# acdsee-3x-plugin
+# ACDSee 3.x 现代化插件集
 
-为经典的ACDSee 3.x提供现代化支持。
+为经典版32位的ACDSee 3.x 提供现代化格式支持。
 
-- 仓库不包含任何 ACDSee 原厂二进制、安装包或授权文件；使用本项目需要自行合法安装 ACDSee 3.1（32 位）。
-- 仓库只收录源码、构建脚本、图标、说明与许可文本；`.apl`、`.dll`、`.exe`、`dist*` 等构建产物不进入仓库，发布时另行提供 Release 包
+Modern format support for the classic ACDSee 3.x (32-bit).
 
-## 插件一览
+## 支持格式
 
-| 目录 | 功能 | 后端 / 依赖 | 说明 |
-|---|---|---|---|
-| `AM_archive_exe` | 7z / ZIP / RAR 归档浏览 | 7-Zip 26.06（`ACD7z.exe` + `7z.dll`） | 外部进程后端，EXE 包随包提供 |
-| `AM_archive_dll` | 7z / ZIP / RAR 归档浏览 | 7-Zip 26.06（`7z.dll`） | 进程内后端，DLL 包随包提供 |
-| `IDE_webp` | WebP 只读解码 | libwebp 1.5.0（静态链接） | 仅解码，无编码，不依赖商店扩展 |
-| `IDE_heic` | HEIC / HEIF 只读解码 | libheif 1.19.7 + libde265 1.0.15（动态链接） | dav1d 静态编入 `libheif.dll`；与 AVIF 共用同哈希 DLL |
-| `IDE_avif` | AVIF 只读解码 | libheif 1.19.7 + libde265 1.0.15（动态链接） | 与 HEIC 共用统一 `libheif.dll` / `libde265.dll` |
-| `IDE_jxl` | JPEG XL 只读解码 | libjxl 0.13.0（静态链接）+ lcms2 2.20（动态链接） | 不支持编码、动画/多页 |
-| `IDE_raw` | DNG / 相机 RAW 只读解码 | LibRaw 0.22.3（动态链接 `libraw.dll`） | 支持范围取决于 LibRaw 0.22.3 |
-| `IDE_svg` | 静态 SVG 只读解码 | resvg / usvg 0.51.0 + tiny-skia（Rust） | 仅首帧；无动画/脚本；使用系统字体 |
-| `IDE_ACDStd` | ACDStd 版本检测工具文档 | — | 不是图像插件；不含原厂二进制和样张 |
+| 格式 | 发布包 | 说明 |
+|---|---|---|
+| WebP | `ACDSee3.1-webp-plugin-libwebp.zip` | 支持 alpha、无损；动画帧只显示首帧；不依赖系统 WebP 扩展 |
+| HEIC / HEIF | `ACDSee3.1-heic-plugin.zip` | 支持 alpha、ICC/NCLX 色彩、PQ/HLG 转 SDR；只显示主图 |
+| AVIF | `ACDSee3.1-avif-plugin.zip` | 8/10/12 bit、alpha、ICC/NCLX、PQ/HLG 转 SDR；只显示主图 |
+| JPEG XL | `ACDSee3.1-jxl-plugin.zip` | ICC/NCLX、HDR 色调映射、alpha；不支持动画与多页 |
+| DNG / 相机 RAW | `ACDSee3.1-raw-plugin.zip` | 覆盖 26 个常见 RAW/DNG 扩展名；实际支持范围取决于 LibRaw 0.22.3 |
+| SVG | `ACDSee3.1-svg-plugin.zip` | 仅渲染静态首帧；不执行脚本与动画；使用系统字体 |
+| 7z / ZIP / RAR | `ACDSee3.1-7z-plugin-exe.zip`<br>`ACDSee3.1-7z-plugin-dll.zip` | 归档浏览，可直接看包内图片；7-Zip 组件随包提供，无需另装；两个包二选一，不能同时安装 |
 
-> 构建所需的第三方 DLL、导入库和头文件（lcms2、libheif、libde265、LibRaw）不随仓库分发；请按各插件 `README.md` 自备，并通过 `build.ps1` 的对应参数指定目录。
+- 全部为**只读解码**，显示。
+- 透明图片在查看时显示为棋盘格，在格式转换时合成到白底。
+- 每个插件都是独立的 `.apl`，按需安装，互不依赖。
+- 不支持动画播放：多帧图片统一只显示首帧。
+- 仓库只收录源码、构建脚本、图标、说明与许可文本；`.apl`、`.dll` 等构建产物不进入仓库，通过 Releases 分发。各插件目录下有各自的 `README.md`，说明该插件的依赖与构建方式。
 
-## 仓库结构约定
+## 安装
 
-- 仓库根对应本地 `acdsee-arc\PlugIns\`，各插件目录直接位于根下。
-- 根目录存放 `README.md`、`LICENSE`、`THIRD-PARTY-NOTICES.md`、`.gitignore`。
-- 每个插件目录下保留 `src\`、`icons\`、`build.ps1`（如适用）、`README.md` 和必要的测试说明。
-- 不提交 `dist\` / `dist-*\`、`lib\*.dll.a`、`out\`、`target\`、`release\`、`originals\`、`testdata\`、`tools\`、`docs\`，也不提交第三方共享依赖目录 `dll_lcms2`、`dll_heif`、`dll_libraw`。
+1. 从 Releases 下载需要的插件包，并核对同页提供的 `SHA256SUMS.txt`。
+2. **关闭 ACDSee**（部分安装器会强制结束 `ACDSee.exe` / `PicaView.exe`）。
+3. 解压后运行包内的 `Install.bat`：它会请求管理员权限，并自动从注册表定位 ACDSee 的 `PlugIns` 目录（部分安装器在找不到时会提示手动输入路径）。
+4. 不想用脚本时，也可以手动把 `.apl` 和随包的 `.dll` 复制到 ACDSee 的 `PlugIns` 目录。
+5. 管理员模式启动 ACDSee，在 **工具 → 选项 → 其他 → 文件关联更改** 中勾选对应格式，关联和图标由 ACDSee 自己注册。
+6. 卸载：归档与 RAW 包提供 `Uninstall.bat`；其余插件请手动删除对应的 `.apl` 与随包 DLL，并清理 ACDSee 的 InfoCache。
 
-## 构建
+HEIC 与 AVIF 共用 `libheif.dll`、`libde265.dll`、`lcms2.dll`；卸载其中一个时，不要删除另一个插件仍在使用的 DLL。
 
-各插件目录下有各自的 `build.ps1` 与 `README.md`。各插件源码自行声明所需的 ACDSee 插件接口，不依赖原厂 SDK 头文件。构建工具链（Zig、Rust、C/C++ 编译器）和第三方源码/预编译库不随仓库分发，请按各插件 `README.md` 准备；脚本中默认指向本机 `_gitdl` 或上级工作区的路径，仅用于开发机，外部构建前请按说明调整。
+## 风险与已知限制
 
-## 安装与风险
-
-- Release 包中的 `Install.bat` / `Uninstall.bat` 通常需要管理员权限，可能结束 `ACDSee` 进程、写入 `HKLM`、备份或替换 `PlugIns` 中的原厂插件，并清理 ACDSee 的 InfoCache。
-- 安装前请关闭 ACDSee 并自行备份现有 `PlugIns` 目录；不保证与所有 ACDSee 3.1 语言版本、系统 DEP 策略或第三方插件组合兼容。
-- 项目未做代码签名，下载的 Release 包可能触发 SmartScreen 提示；请核对发布页提供的 SHA256。
-- 本软件按“现状”提供，不附带任何明示或暗示担保；使用风险由使用者自行承担。
+- **未做代码签名**：下载的发布包可能触发 SmartScreen 提示，请以 `SHA256SUMS.txt` 为准。
+- **安装器会改动系统状态**：需要管理员权限，会写入 `PlugIns` 目录、把同名旧文件备份为 `<名称>.backup-<时间戳>` 后替换，并清理 ACDSee 的 InfoCache。安装前建议自行备份现有 `PlugIns` 目录。
+- **RAW 插件会停用原厂 `ID_DCRaw.apl`**：安装时备份并移除，卸载时自动恢复。
+- **仅适用于 32 位 ACDSee 3.x**：不保证兼容所有语言版本、系统 DEP 策略或第三方插件组合。
+- **归档插件的边界**：RAR 加密与多卷未覆盖；压缩包文件名非 GBK 时可能打不开；超长路径受 ACDSee 3.1 的 ANSI/MAX_PATH 限制。
+- **按“现状”提供**，不附带任何明示或暗示担保，使用风险由使用者自行承担。
 
 ## 许可
 
-- 本项目自有代码（插件源码、构建/安装/卸载/切换脚本、`IDE_svg/core` 的 Rust 代码及文档）采用 **GPL-3.0-or-later**，全文见 `LICENSE`。
-- 第三方组件保留各自原许可，汇总见 `THIRD-PARTY-NOTICES.md`；随 Release 包分发时同时保留对应组件包内的许可文本。
-- 本仓库不包含 ACD Systems 的任何原厂代码、二进制或文档；ACDSee 是其权利人的商标。
+- 本项目自有代码采用 **GPL-3.0-or-later**，全文见 [`LICENSE`](LICENSE)。
+- 第三方组件（libwebp、libheif、libde265、dav1d、libjxl、lcms2、LibRaw、resvg/tiny-skia、7-Zip 等）保留各自原许可，汇总见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)，随发布包分发时一并保留许可文本。
+- 本仓库不含 ACD Systems 的任何原厂代码、二进制或文档；ACDSee 是其权利人的商标。使用本项目需要自行合法安装 ACDSee 3.x。
