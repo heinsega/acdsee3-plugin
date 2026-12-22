@@ -22,6 +22,10 @@
 #include "webp/encode.h"
 #include "webp/demux.h"
 
+#define WEBP_MAX_INPUT (256u * 1024u * 1024u)
+#define WEBP_MAX_DIM 16384u
+#define WEBP_MAX_PIXELS 100000000u
+
 static DWORD dib_stride(UINT w, UINT bpp) { return ((((DWORD)w * bpp) + 31) / 32) * 4; }
 
 /* Photoshop-style transparency checkerboard: 16x16 px, #FFFFFF / #CCCCCC. */
@@ -312,9 +316,21 @@ __declspec(dllexport) int __stdcall IDP_OpenImage(void *openInfo, void **ppImage
 
     if (!data || size < 16)
         return -1;
+    if (size > WEBP_MAX_INPUT) {
+        say("  rejected oversized input: %lu > %lu",
+            (unsigned long)size, (unsigned long)WEBP_MAX_INPUT);
+        return -1;
+    }
     WebPBitstreamFeatures f;
     if (WebPGetFeatures(data, size, &f) != VP8_STATUS_OK) {
         say("  not a WebP bitstream");
+        return -1;
+    }
+    if (f.width <= 0 || f.height <= 0 ||
+        (UINT)f.width > WEBP_MAX_DIM || (UINT)f.height > WEBP_MAX_DIM ||
+        (unsigned long long)f.width * (unsigned long long)f.height > WEBP_MAX_PIXELS) {
+        say("  rejected dimensions %dx%d (max side %u, max pixels %u)",
+            f.width, f.height, WEBP_MAX_DIM, WEBP_MAX_PIXELS);
         return -1;
     }
 
@@ -397,9 +413,9 @@ __declspec(dllexport) int __stdcall IDP_PageDecodeStart(void *h, void *pageDesc,
         return -5;
     img->page = 0;
     if (pageDesc) {
-        DWORD p = *(DWORD *)((char *)pageDesc + 0x20);
-        if (p > 0 && p <= img->frames)
-            img->page = p - 1;
+        UINT p = *(const UINT *)((const char *)pageDesc + 0x04);
+        if (p < img->frames)
+            img->page = p;
     }
     img->emitted = 0;
     /* Match the original plug-in: force the one-shot IDP_PageDecode path. */
@@ -441,9 +457,8 @@ __declspec(dllexport) int __stdcall IDP_PageDecode(void *h, void *pageDesc, void
     int conversion = (q[8] == 0 && q[9] == 0 && q[10] == 0);
     say("IDP_PageDecode mode=%s", conversion ? "convert/white" : "display/checker");
     if (pageDesc) {
-        DWORD p = *(DWORD *)((char *)pageDesc + 0x20);
-        if (p > 0 && p <= img->frames)
-            img->page = p - 1;
+        UINT p = *(const UINT *)((const char *)pageDesc + 0x04);
+        img->page = (p < img->frames) ? p : 0;
     }
     int r = decode_frame0(img);
     if (r)

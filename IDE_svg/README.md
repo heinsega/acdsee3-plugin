@@ -6,7 +6,7 @@
 
 | 文件 | 大小 | SHA256 |
 |---|---:|---|
-| `dist-svg\IDE_SVG.apl` | 638,464 B | `1CA5650C0E85AC8793040197916C998F7B8D9B1E8C9E5C3DA0F0BAD8215C9779` |
+| `dist-svg\IDE_SVG.apl` | 638,976 B | `CAFE0303A9997422AC92B441D6557734D5197D83BDA9AC90A66EB747924951A8` |
 | `dist-svg\svg_core.dll` | 5,775,264 B | `58B547FC2A9DF3D3100113F7DC2C855D1DF2B92154E77CEE72B6F5FB18E636F8` |
 | `dist-svg\IDE_SVG.anchor.ini` | 475 B | `0AD3C6C8F2BF4E0C48831A52953045480065FEAC841EB4F190ABAA2E4F59CF1D` |
 | `dist-svg\THIRD-PARTY-NOTICES.md` | 6,681 B | `1ADD595C4063E6E71D898A01B1CA982A71E4A0098BD5BF8F2EB2BD794A90D783` |
@@ -187,7 +187,7 @@ scan_error_is_light=0
 
 - 插件内部缓存预乘 RGBA8 像素，显示/转换时再合成棋盘格或白底。
 - 2 槽 LRU；单条 ≤ 32 MiB，总预算 ≤ 64 MiB；超过的不缓存。
-- 缓存键：路径 + 源文件大小 + 修改时间 + 画布宽 + 画布高。
+- 缓存键：源文件大小 + 64 位内容哈希 + 画布宽 + 画布高；路径仅用于日志，不参与命中，内存输入也可缓存；不再使用文件修改时间。
 - 临界区保护，不在持锁时调用宿主。
 
 ## 构建

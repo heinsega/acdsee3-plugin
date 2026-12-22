@@ -7,6 +7,8 @@ ACDSee 3.1 (32-bit) HEIC/HEIF decode plug-in.
 - 32-bit libheif 1.19.7 (unified HEVC + AV1) + libde265 1.0.15
 - `IDE_HEIC.apl` / `IDE_HEIF.apl` dynamically import `libheif.dll`; `libheif.dll` imports `libde265.dll`, and dav1d is statically linked into `libheif.dll`
 - no Microsoft HEIF extension, no WIC, no separate `libdav1d.dll`
+- limits: 256 MiB input, max side 16,384, max 100 MP, decode threads min(CPU cores, 8)
+- decode timing: `IDP_OpenImage` reads container metadata and primary dimensions/alpha only; full pixel decode happens on the first `IDP_PageDecode`. Undecoded handles are not placed in the single-slot cache.
 
 The system HEIF extension on the build machine is x64-only, so the WIC route
 is not usable by 32-bit ACDSee. libheif is the working backend.
@@ -54,7 +56,9 @@ Works:
 - 8-bit HEVC decode (validated)
 - 10/12-bit sources are decoded to 16-bit RGB(A), then mapped and dithered to 8-bit
 - sRGB conversion on by default
+- lazy decode: metadata/alpha/dimensions at `OpenImage`, full decode at first `PageDecode`; metadata-only open does not allocate pixel buffers or decode threads
 - invalid page numbers rejected
+- malformed/truncated input fails at `OpenImage` (container metadata) or `PageDecode` (pixel data) without crashing
 
 Not in this build:
 
@@ -159,4 +163,5 @@ LoadLibrary -> IDP_Init -> IDP_OpenImage -> IDP_GetImageInfo
 ```
 
 Validated with libheif's `examples/example.heic` and the alpha test image in
-`fuzzing/data/corpus/colors-with-alpha.heic`.
+`fuzzing/data/corpus/colors-with-alpha.heic`. Regression records and lazy-decode
+benchmarks are in `测试记录.md` and `docs\D3-延迟解码基准.md`.

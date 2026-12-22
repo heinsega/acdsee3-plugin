@@ -1,8 +1,9 @@
-# AM_archive DLL 版（Option A，已实现）
+# AM_archive DLL 版（主版本 / 当前交付版）
 
 ## 身份
 
 - 版本目录：`acdsee-arc\PlugIns\AM_archive_dll\`
+- 版本定位：**主版本（当前交付版）**；`AM_archive_exe` 为备选版本。
 - 后端模式：**进程内 7z.dll**
 - 插件直接加载同目录的 `7z.dll`，使用 `IInArchive` / `IArchiveExtractCallback`；
 - 不再启动 `ACD7z.exe`，不依赖 `AM_archive_exe\` 的任何文件。
@@ -52,7 +53,8 @@ src\
 
 ## 限制
 
-- 图片条目解码只放行 `is_image_entry_w()` 白名单；当前包含 `svg`、`jxl`（2026-12-19 补入），新增图片解码插件时必须同步更新 `src\am7z_dll.c`；
+- 图片条目解码默认只放行 ACDSee 3.1 自身 `PlugInsV1\InfoCache\IDP` 缓存中的插件格式（运行时读取，并校验 3.x 版本与当前插件目录，配合 `File.Exists` 过滤）；缓存读取失败时回退到内置静态扩展名表，当前回退表包含 `svg`、`jxl` 和全部 26 个 RAW/DNG 扩展名。初始化完成后缓存驻留在各 `.apl` 的静态内存中，直到 ACDSee 进程退出；
+- 32 位 Windows（x86）不使用 `KEY_WOW64_*` 视图，直接读取单一注册表视图；64 位 Windows 下分别尝试 32/64 位视图。
 - legacy `AMP_FileDecode` 无宿主目标路径返回 `-1008`；
 - `+0x148` 固定 39 字符；
 - Win11 >256 字符路径仍受 ACDSee 3.1 ANSI/MAX_PATH 限制；

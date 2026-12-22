@@ -6,7 +6,9 @@ ACDSee 3.1 的 JPEG XL（`.jxl`）只读解码插件。
 - 不包含编码器，不支持写 JXL
 - 后端：libjxl 0.13.0（`jxl_dec` + `jxl_threads` + `jxl_cms`/skcms 静态链接）
 - 色彩：沿用 `IDE_HEIC` / `IDE_AVIF` 的管线，ICC 走 `lcms2.dll`，无 ICC 时按结构化 NCLX 走我们的转移函数、原色矩阵、PQ/HLG BT.2390 色调映射、gamut map 和抖动
-- 尺寸限制：单边 16384，总像素 64 MP，压缩输入 256 MB
+- 尺寸限制：单边 16384，总像素 100 MP，压缩输入 256 MB
+- 解码线程：最多 8，按 CPU 逻辑核数自动取 min(CPU, 8)
+- 解码时机：`IDP_OpenImage` 只解析 basic info（尺寸/alpha），完整像素在首次 `IDP_PageDecode` 时解码；未解码的句柄不进入缓存
 
 ## 目录
 
@@ -104,8 +106,8 @@ zig c++ -target x86-windows-gnu -shared -O2 -ffunction-sections -fdata-sections 
 - 结构化色彩：sRGB、Display P3、Rec.2020 / PQ / HLG、线性、DCI、gamma
 - 嵌入 ICC profile（通过 `lcms2.dll`）
 - PQ / HLG → SDR 的 BT.2390 色调映射
-- 单张解码缓存（同一路径、同大小、同色彩开关）
-- 损坏/截断输入返回错误或 `IDE_UnknownFormat`，不崩溃
+- 单张解码缓存（同大小、同色彩开关、同 64 位内容哈希；路径仅用于日志）
+- 损坏/截断输入在 `OpenImage`（头部）或 `PageDecode`（像素）返回错误，不崩溃
 
 ## 不做
 
@@ -130,7 +132,7 @@ _gitdl\jxl-test\idp_harness.exe <IDE_JXL.apl> <sample.jxl>
 
 ## 备注
 
-- `IDP_OpenImage` 接收完整文件数据；压缩包内的 JXL 由现有宿主数据通道传入，与其他三个插件一致。注意压缩包插件 `AM_archive_*` 的 `is_image_entry_w()` 白名单必须包含 `jxl`（2026-12-19 已补入并实测 zip 内 18 个 JXL 可列出、查看器可打开）。
+- `IDP_OpenImage` 接收完整文件数据并只解析 basic info；完整解码在首次 `IDP_PageDecode` 发生，`PageDecode` 后续重复调用复用句柄内像素。`PageDecode` 失败时不缓存半成品。压缩包内的 JXL 由现有宿主数据通道传入，与其他三个插件一致。注意压缩包插件 `AM_archive_*` 的 `is_image_entry_w()` 白名单必须包含 `jxl`（2026-12-19 已补入并实测 zip 内 18 个 JXL 可列出、查看器可打开）。
 - `IDP_PageDecodeStart` 返回 `-4` 强制单次 `IDP_PageDecode`，与 ACDSee 3.1 现有插件一致。
 - 设置键：`HKCU\Software\ACD Systems\IDE_JXL\ColorConvert`（DWORD，默认 1）。
 - 日志：`%LOCALAPPDATA%\Temp\JXL_IDP.log`。

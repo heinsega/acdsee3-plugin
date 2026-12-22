@@ -22,6 +22,8 @@ lcms2.dll
 - libde265 1.0.15（libheif.dll 运行时导入）
 - dav1d 1.5.1（AV1 解码，静态编入 libheif.dll，不单独发布 libdav1d.dll）
 - lcms2 2.20（ICC，可选）
+- 限制：输入 256 MiB，单边 16,384，总像素 100 MP，解码线程 min(CPU, 8)
+- 延迟解码（2026-12-22）：`IDP_OpenImage` 只读容器元数据/尺寸/alpha；完整解码与色彩转换在首次 `IDP_PageDecode` 执行。未解码句柄不写单槽缓存，解码失败不缓存；详见 `测试记录.md` 与 `docs\D3-延迟解码基准.md`
 
 ## 安装
 
@@ -66,6 +68,6 @@ testdata\avif-matrix\files
 ## 发布
 
 ```text
-release\ACDSee3.1-avif-plugin.zip
-release\ACDSee3.1-avif-testset.zip
+release\ACDSee3.1-avif-plugin-YYYYMMDD-HHMMSS.zip
+testdata\packages\ACDSee3.1-avif-testset.zip
 ```

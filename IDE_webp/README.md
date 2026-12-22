@@ -27,6 +27,7 @@ alpha 显示棋盘格 / 转换白底
 
 - 源码：`src\idewebp_lw.c`
 - 依赖：静态链接 libwebp 1.5.0，不依赖 `Microsoft.WebpImageExtension`，不加载 `IDE_WEBP_enc.dll`
+- 限制：输入 256 MiB，单边 16,384，总像素 100 MP，单线程
 
 ## 不包含编码
 

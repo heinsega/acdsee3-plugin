@@ -1284,23 +1284,293 @@ static int run_to_file_w(const wchar_t *cmdline, const wchar_t *outPath, DWORD *
     return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* ACDSee image formats: 3.x IDP cache at runtime, static fallback     */
+/* ------------------------------------------------------------------ */
+
+#define IMG_EXT_MAX          512
+#define IMG_EXT_CHARS        16
+#define REG_MAX_VALUES       1024
+#define REG_MAX_VALUE_BYTES  65536
+#define REG_MAX_FORMAT_ROWS  256
+
+#ifndef KEY_WOW64_64KEY
+#define KEY_WOW64_64KEY 0x0100
+#endif
+#ifndef KEY_WOW64_32KEY
+#define KEY_WOW64_32KEY 0x0200
+#endif
+#ifndef PROCESSOR_ARCHITECTURE_ARM64
+#define PROCESSOR_ARCHITECTURE_ARM64 12
+#endif
+
+static const wchar_t *const k_fallback_image_exts[] = {
+    L"jpg", L"jpeg", L"jpe", L"jfif", L"png", L"gif", L"bmp", L"dib",
+    L"tif", L"tiff", L"webp", L"psd", L"psb", L"ico", L"cur", L"jp2",
+    L"j2k", L"jpx", L"pcx", L"tga", L"dds", L"hdr", L"exr", L"heic",
+    L"heif", L"avif", L"wmf", L"emf", L"ras", L"pnm", L"pgm", L"ppm",
+    L"exif", L"jng", L"mng", L"svg", L"jxl",
+    L"dng", L"cr2", L"cr3", L"crw", L"nef", L"nrw", L"arw", L"sr2",
+    L"srf", L"orf", L"raf", L"pef", L"rw2", L"rwl", L"mrw", L"dcr",
+    L"kdc", L"x3f", L"erf", L"mef", L"mos", L"3fr", L"iiq", L"fff",
+    L"bay", L"raw", NULL
+};
+
+static wchar_t g_imgExts[IMG_EXT_MAX][IMG_EXT_CHARS];
+static int g_imgExtCount;
+static int g_imgExtLoaded;
+static int g_imgFilesChecked;
+static int g_imgFilesOk;
+static CRITICAL_SECTION g_imgExtLock;
+
+static int os_is_64bit(void)
+{
+    SYSTEM_INFO si;
+    ZeroMemory(&si, sizeof(si));
+    GetNativeSystemInfo(&si);
+    return si.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64 ||
+           si.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_IA64 ||
+           si.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM64;
+}
+
+static int same_dir_w(const wchar_t *a, const wchar_t *b)
+{
+    if (!a || !*a || !b || !*b)
+        return 0;
+    wchar_t na[MAX_PATH], nb[MAX_PATH];
+    lstrcpynW(na, a, MAX_PATH);
+    lstrcpynW(nb, b, MAX_PATH);
+    int la = lstrlenW(na), lb = lstrlenW(nb);
+    while (la > 1 && (na[la - 1] == L'\\' || na[la - 1] == L'/'))
+        na[--la] = 0;
+    while (lb > 1 && (nb[lb - 1] == L'\\' || nb[lb - 1] == L'/'))
+        nb[--lb] = 0;
+    return _wcsicmp(na, nb) == 0;
+}
+
+static int plugin_value_base_w(const wchar_t *name, const wchar_t *dir,
+                               const wchar_t **baseOut)
+{
+    if (!name || !dir)
+        return 0;
+    int dl = lstrlenW(dir);
+    while (dl > 1 && (dir[dl - 1] == L'\\' || dir[dl - 1] == L'/'))
+        dl--;
+    if (dl <= 0 || _wcsnicmp(name, dir, dl) != 0)
+        return 0;
+    if (name[dl] != L'\\' && name[dl] != L'/')
+        return 0;
+    const wchar_t *b = name + dl + 1;
+    if (!*b)
+        return 0;
+    for (const wchar_t *p = b; *p; p++)
+        if (*p == L'\\' || *p == L'/')
+            return 0;
+    *baseOut = b;
+    return 1;
+}
+
+static void img_ext_add_token(const unsigned char *s, int len)
+{
+    if (len <= 0 || len >= IMG_EXT_CHARS || g_imgExtCount >= IMG_EXT_MAX)
+        return;
+    wchar_t tmp[IMG_EXT_CHARS];
+    for (int i = 0; i < len; i++) {
+        unsigned char c = s[i];
+        if (c >= 'A' && c <= 'Z')
+            c = (unsigned char)(c - 'A' + 'a');
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')))
+            return;
+        tmp[i] = (wchar_t)c;
+    }
+    tmp[len] = 0;
+    for (int i = 0; i < g_imgExtCount; i++)
+        if (_wcsicmp(g_imgExts[i], tmp) == 0)
+            return;
+    lstrcpynW(g_imgExts[g_imgExtCount], tmp, IMG_EXT_CHARS);
+    g_imgExtCount++;
+}
+
+static void img_ext_parse_blob(const BYTE *b, DWORD size)
+{
+    if (!b || size < 0x54)
+        return;
+    DWORD count = 0;
+    memcpy(&count, b + 0x4A, sizeof(count));
+    if (count == 0 || count > REG_MAX_FORMAT_ROWS)
+        return;
+    DWORD pos = 0x4E;
+    for (DWORD r = 0; r < count; r++) {
+        if (pos + 2 > size)
+            break;
+        DWORD reclen = (DWORD)b[pos] | ((DWORD)b[pos + 1] << 8);
+        pos += 2;
+        if (reclen == 0 || pos + reclen > size)
+            break;
+        DWORD end = pos + reclen;
+        DWORD cur = pos + 0x38;
+        while (cur < end) {
+            DWORD z = cur;
+            while (z < end && b[z] != 0)
+                z++;
+            if (z == cur)
+                break;
+            DWORD len = z - cur;
+            if (len > 0 && len < IMG_EXT_CHARS)
+                img_ext_add_token(b + cur, (int)len);
+            cur = z + 1;
+        }
+        pos += reclen;
+    }
+}
+
+static int reg_get_sz_w(HKEY root, const wchar_t *subkey, const wchar_t *value,
+                        REGSAM sam, wchar_t *out, int cap)
+{
+    if (!out || cap <= 1)
+        return 0;
+    out[0] = 0;
+    HKEY h = NULL;
+    if (RegOpenKeyExW(root, subkey, 0, sam, &h) != ERROR_SUCCESS)
+        return 0;
+    int ok = 0;
+    DWORD type = 0, need = 0;
+    if (RegQueryValueExW(h, value, NULL, &type, NULL, &need) == ERROR_SUCCESS &&
+        (type == REG_SZ || type == REG_EXPAND_SZ) && need > 0 &&
+        need < (DWORD)(cap * sizeof(wchar_t))) {
+        DWORD got = (DWORD)(cap * sizeof(wchar_t));
+        ZeroMemory(out, (size_t)cap * sizeof(wchar_t));
+        if (RegQueryValueExW(h, value, NULL, &type, (LPBYTE)out, &got) == ERROR_SUCCESS) {
+            out[cap - 1] = 0;
+            ok = out[0] != 0;
+        }
+    }
+    RegCloseKey(h);
+    return ok;
+}
+
+static void load_exts_from_view(REGSAM sam)
+{
+    wchar_t ver[64], pif[MAX_PATH];
+    if (!reg_get_sz_w(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ACD Systems\\ACDSee",
+                      NULL, sam, ver, 64))
+        return;
+    if (ver[0] != L'3' || ver[1] != L'.')
+        return;
+    if (!reg_get_sz_w(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ACD Systems\\PlugInsV1",
+                      L"PIFolder", sam, pif, MAX_PATH))
+        return;
+    if (!same_dir_w(pif, g_dirW))
+        return;
+
+    HKEY h = NULL;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                      L"SOFTWARE\\ACD Systems\\PlugInsV1\\InfoCache\\IDP",
+                      0, sam, &h) != ERROR_SUCCESS)
+        return;
+
+    DWORD cValues = 0, maxName = 0, maxVal = 0;
+    LONG st = RegQueryInfoKeyW(h, NULL, NULL, NULL, NULL, NULL, NULL,
+                               &cValues, &maxName, &maxVal, NULL, NULL);
+    if (st != ERROR_SUCCESS || cValues == 0 || cValues > REG_MAX_VALUES ||
+        maxName > 4096 || maxVal > REG_MAX_VALUE_BYTES) {
+        RegCloseKey(h);
+        return;
+    }
+
+    int nameCap = (int)maxName + 4;
+    if (nameCap < 512)
+        nameCap = 512;
+    DWORD dataCap = maxVal + 8;
+    if (dataCap < 64)
+        dataCap = 64;
+    wchar_t *nameBuf = (wchar_t *)malloc((size_t)nameCap * sizeof(wchar_t));
+    BYTE *dataBuf = (BYTE *)malloc((size_t)dataCap);
+    if (!nameBuf || !dataBuf) {
+        free(nameBuf);
+        free(dataBuf);
+        RegCloseKey(h);
+        return;
+    }
+
+    for (DWORD i = 0; i < cValues; i++) {
+        DWORD nl = (DWORD)nameCap;
+        DWORD type = 0, sz = dataCap;
+        nameBuf[0] = 0;
+        st = RegEnumValueW(h, i, nameBuf, &nl, NULL, &type, dataBuf, &sz);
+        if (st != ERROR_SUCCESS || type != REG_BINARY || sz == 0)
+            continue;
+        const wchar_t *base = NULL;
+        if (!plugin_value_base_w(nameBuf, g_dirW, &base))
+            continue;
+        if (_wcsnicmp(base, L"AM_", 3) == 0)
+            continue;
+        g_imgFilesChecked++;
+        DWORD attr = GetFileAttributesW(nameBuf);
+        if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
+            continue;
+        g_imgFilesOk++;
+        img_ext_parse_blob(dataBuf, sz);
+    }
+
+    free(nameBuf);
+    free(dataBuf);
+    RegCloseKey(h);
+}
+
+static void img_ext_load_locked(void)
+{
+    g_imgExtCount = 0;
+    g_imgFilesChecked = 0;
+    g_imgFilesOk = 0;
+
+    if (os_is_64bit()) {
+        load_exts_from_view(KEY_READ | KEY_WOW64_32KEY);
+        load_exts_from_view(KEY_READ | KEY_WOW64_64KEY);
+    } else {
+        load_exts_from_view(KEY_READ);
+    }
+    if (g_imgExtCount == 0) {
+        /* Also covers old systems where the WOW64 flags are unsupported. */
+        load_exts_from_view(KEY_READ);
+    }
+
+    if (g_imgExtCount == 0) {
+        for (int i = 0; k_fallback_image_exts[i]; i++) {
+            const wchar_t *s = k_fallback_image_exts[i];
+            int len = lstrlenW(s);
+            unsigned char tmp[IMG_EXT_CHARS];
+            for (int j = 0; j < len && j < IMG_EXT_CHARS - 1; j++)
+                tmp[j] = (unsigned char)s[j];
+            img_ext_add_token(tmp, len);
+        }
+        saymsg("image formats: registry unavailable, fallback=%d exts",
+               g_imgExtCount);
+    } else {
+        saymsg("image formats: registry=%d exts (%d files checked, %d exist)",
+               g_imgExtCount, g_imgFilesChecked, g_imgFilesOk);
+    }
+    g_imgExtLoaded = 1;
+}
+
 /* extensions ACDSee can actually decode; everything else is skipped unread */
 static int is_image_entry_w(const wchar_t *name)
 {
-    static const wchar_t *exts[] = {
-        L"jpg", L"jpeg", L"jpe", L"jfif", L"png", L"gif", L"bmp", L"dib",
-        L"tif", L"tiff", L"webp", L"psd", L"psb", L"ico", L"cur", L"jp2",
-        L"j2k", L"jpx", L"pcx", L"tga", L"dds", L"hdr", L"exr", L"heic",
-        L"heif", L"avif", L"wmf", L"emf", L"ras", L"pnm", L"pgm", L"ppm",
-        L"exif", L"jng", L"mng", L"svg", L"jxl", NULL
-    };
     const wchar_t *dot = wcsrchr(name, L'.');
     if (!dot || !dot[1])
         return 0;
-    for (int i = 0; exts[i]; i++)
-        if (!_wcsicmp(dot + 1, exts[i]))
-            return 1;
-    return 0;
+    EnterCriticalSection(&g_imgExtLock);
+    if (!g_imgExtLoaded)
+        img_ext_load_locked();
+    int found = 0;
+    for (int i = 0; i < g_imgExtCount; i++) {
+        if (_wcsicmp(dot + 1, g_imgExts[i]) == 0) {
+            found = 1;
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_imgExtLock);
+    return found;
 }
 
 #include "dll_backend.inc"
@@ -1867,6 +2137,7 @@ __declspec(dllexport) int __stdcall AMP_Init(void *pHost)
     w_to_a(g_dirW, g_dir, MAX_PATH);
     pick_format();
     build_info();
+    InitializeCriticalSection(&g_imgExtLock);
     g_inited = 1;
 
     ZeroMemory(g_pwdCache, sizeof(g_pwdCache));

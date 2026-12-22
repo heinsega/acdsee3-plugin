@@ -140,7 +140,7 @@ BAY  RAW
 - 暂时没有按 ACDSee 缩略图目标尺寸做 `half_size` / 内嵌预览解码优化；当前列表元数据很快，查看器才完整解码。
 - 32 位进程受地址空间限制；64 MP 上限内的高像素 RAW 仍可能占用较多内存，后续可评估 `half_size` 或 64 位 helper 进程。
 - 线性 DNG、手机多帧 DNG、DNG opcodes/gain maps 未完整支持，按 LibRaw 0.22.3 能力处理。
-- 现有归档插件 `AM_archive_dll` / `AM_archive_exe` 的 `is_image_entry_w()` 白名单尚未加入 DNG/RAW 扩展名；压缩包内 RAW/DNG 的列表与预览需要后续同步更新白名单。
+- 归档插件（DLL 主版本 `AM_archive_dll` 与 EXE 备选版 `AM_archive_exe`）自 2026-12-23 起运行时读取 ACDSee 3.1 插件格式缓存，自动包含全部 26 个 DNG/RAW 扩展名；两版内置静态回退表也都已包含这些扩展名（2026-12-22 补入）。zip/7z 内 DNG、NEF、ARW 已实测可列出、解析尺寸并打开查看器，RAR 内现代格式仍未覆盖。
 
 ## 许可
 

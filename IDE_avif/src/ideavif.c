@@ -29,7 +29,8 @@
 
 #define HEIC_MAGIC 0x43494548UL /* 'HEIC' */
 #define HEIC_MAX_PIXELS 100000000u
-#define HEIC_MAX_DIM 20000
+#define HEIC_MAX_DIM 16384
+#define HEIC_MAX_INPUT (256u * 1024u * 1024u)
 #define HEIC_REF_WHITE 203.0   /* BT.2408 HDR reference white, nits */
 #define HEIC_SDR_WHITE 100.0   /* BT.2408 SDR reference white, nits */
 #define HEIC_DEFAULT_PEAK 1000.0
@@ -729,11 +730,37 @@ static void convert_pixel(const HeicColorInfo *ci,
 /* ---------------------------------------------------------------- */
 /* image object                                                      */
 /* ---------------------------------------------------------------- */
+static unsigned long long content_hash64(const void *data, size_t len)
+{
+    const unsigned char *p = (const unsigned char *)data;
+    unsigned long long h = 0x9E3779B97F4A7C15ULL ^ (unsigned long long)len;
+    while (len >= 8) {
+        unsigned long long v;
+        memcpy(&v, p, 8);
+        h ^= v;
+        h *= 0x9E3779B185EBCA87ULL;
+        h ^= h >> 29;
+        h *= 0xC2B2AE3D27D4EB4FULL;
+        p += 8;
+        len -= 8;
+    }
+    unsigned long long tail = 0;
+    for (int shift = 0; len; shift += 8, len--)
+        tail |= (unsigned long long)*p++ << shift;
+    h ^= tail;
+    h *= 0x9E3779B185EBCA87ULL;
+    h ^= h >> 32;
+    h *= 0xC2B2AE3D27D4EB4FULL;
+    h ^= h >> 29;
+    return h;
+}
+
 typedef struct {
     DWORD magic;
     char path[MAX_PATH];
     BYTE *src;
     DWORD srcSize;
+    unsigned long long hash;
     BYTE *pixels;          /* BGR24 display, checkerboard-composited */
     BYTE *pixels_white;    /* BGR24 conversion, white-composited (alpha only) */
     DWORD pixBytes;
@@ -751,6 +778,7 @@ typedef struct {
 typedef struct {
     char path[MAX_PATH];
     DWORD srcSize;
+    unsigned long long hash;
     int convert;
     BYTE *pixels;
     BYTE *pixels_white;
@@ -781,7 +809,7 @@ static int cache_take(HeicImage *img)
     EnterCriticalSection(&g_cache_cs);
     if (g_cache.pixels && g_cache.srcSize == img->srcSize &&
         g_cache.convert == g_convert &&
-        lstrcmpiA(g_cache.path, img->path) == 0) {
+        g_cache.hash == img->hash) {
         img->pixels = g_cache.pixels;
         img->pixels_white = g_cache.pixels_white;
         img->pixBytes = g_cache.pixBytes;
@@ -796,7 +824,10 @@ static int cache_take(HeicImage *img)
     }
     LeaveCriticalSection(&g_cache_cs);
     if (hit)
-        say("  cache hit: reused %ux%u surface", img->width, img->height);
+        say("  cache hit: reused %ux%u surface hash=%08lX%08lX",
+            img->width, img->height,
+            (unsigned long)(img->hash >> 32),
+            (unsigned long)(img->hash & 0xFFFFFFFFu));
     return hit;
 }
 
@@ -811,6 +842,7 @@ static void cache_put(HeicImage *img)
         free(g_cache.pixels_white);
     lstrcpynA(g_cache.path, img->path, MAX_PATH);
     g_cache.srcSize = img->srcSize;
+    g_cache.hash = img->hash;
     g_cache.convert = g_convert;
     g_cache.pixels = img->pixels;
     g_cache.pixels_white = img->pixels_white;
@@ -825,6 +857,68 @@ static void cache_put(HeicImage *img)
     LeaveCriticalSection(&g_cache_cs);
 }
 
+/* Unified decode worker cap: min(logical CPU count, 8). */
+static int decode_thread_count(void)
+{
+    SYSTEM_INFO si;
+    DWORD n;
+    GetSystemInfo(&si);
+    n = si.dwNumberOfProcessors;
+    if (n < 1) n = 1;
+    if (n > 8) n = 8;
+    return (int)n;
+}
+
+/* Parse container metadata and primary image dimensions only.
+   Does not decode pixels or allocate pixel surfaces. */
+static int probe_primary(HeicImage *img)
+{
+    if (!img || !img->src || img->srcSize < 16)
+        return -1;
+
+    struct heif_context *ctx = heif_context_alloc();
+    if (!ctx)
+        return -1004;
+
+    struct heif_error e = heif_context_read_from_memory_without_copy(
+        ctx, img->src, img->srcSize, NULL);
+    if (e.code) {
+        say("  heif metadata read failed: %d %s", e.code, e.message);
+        heif_context_free(ctx);
+        return -1;
+    }
+
+    struct heif_image_handle *h = NULL;
+    e = heif_context_get_primary_image_handle(ctx, &h);
+    if (e.code || !h) {
+        say("  heif metadata primary failed: %d %s", e.code, e.message);
+        heif_context_free(ctx);
+        return -1;
+    }
+
+    int hw = heif_image_handle_get_width(h);
+    int hh = heif_image_handle_get_height(h);
+    if (hw <= 0 || hh <= 0 || hw > HEIC_MAX_DIM || hh > HEIC_MAX_DIM ||
+        (unsigned long long)hw * (unsigned long long)hh > HEIC_MAX_PIXELS) {
+        say("  rejected dimensions %dx%d (max side %d, max pixels %u)",
+            hw, hh, HEIC_MAX_DIM, HEIC_MAX_PIXELS);
+        heif_image_handle_release(h);
+        heif_context_free(ctx);
+        return -1;
+    }
+
+    img->width = (UINT)hw;
+    img->height = (UINT)hh;
+    img->hasAlpha = heif_image_handle_has_alpha_channel(h) ? 1 : 0;
+    img->converted = 0;
+    say("  heif metadata %dx%d alpha=%d (lazy; pixels deferred to PageDecode)",
+        hw, hh, img->hasAlpha);
+
+    heif_image_handle_release(h);
+    heif_context_free(ctx);
+    return 0;
+}
+
 /* Decode the primary image to BGR24.  Returns 0 on success. */
 static int decode_primary(HeicImage *img)
 {
@@ -834,7 +928,9 @@ static int decode_primary(HeicImage *img)
     struct heif_context *ctx = heif_context_alloc();
     if (!ctx)
         return -1004;
-    heif_context_set_max_decoding_threads(ctx, 8);
+    int threads = decode_thread_count();
+    say("  decode threads=%d", threads);
+    heif_context_set_max_decoding_threads(ctx, threads);
 
     struct heif_error e = heif_context_read_from_memory_without_copy(
         ctx, img->src, img->srcSize, NULL);
@@ -856,7 +952,8 @@ static int decode_primary(HeicImage *img)
     int hh = heif_image_handle_get_height(h);
     if (hw <= 0 || hh <= 0 || hw > HEIC_MAX_DIM || hh > HEIC_MAX_DIM ||
         (unsigned long long)hw * (unsigned long long)hh > HEIC_MAX_PIXELS) {
-        say("  rejected dimensions %dx%d", hw, hh);
+        say("  rejected dimensions %dx%d (max side %d, max pixels %u)",
+            hw, hh, HEIC_MAX_DIM, HEIC_MAX_PIXELS);
         heif_image_handle_release(h);
         heif_context_free(ctx);
         return -1;
@@ -993,8 +1090,8 @@ static int decode_primary(HeicImage *img)
     if (g_convert && !icc_done) {
         color.tables = build_tables(&color);
         if (!color.tables) {
-            if (img->pixels) free(img->pixels);
-            if (img->pixels_white) free(img->pixels_white);
+            if (img->pixels) { free(img->pixels); img->pixels = NULL; }
+            if (img->pixels_white) { free(img->pixels_white); img->pixels_white = NULL; }
             if (icc_data) free(icc_data);
             heif_image_release(im);
             if (nclx) heif_nclx_color_profile_free(nclx);
@@ -1219,6 +1316,11 @@ __declspec(dllexport) int __stdcall IDP_OpenImage(void *openInfo, void **ppImage
 
     if (!data || size < 16)
         return -1;
+    if (size > HEIC_MAX_INPUT) {
+        say("  rejected oversized input: %lu > %lu",
+            (unsigned long)size, (unsigned long)HEIC_MAX_INPUT);
+        return -1;
+    }
 
     /* ftyp brand check, but let libheif do the real validation. */
     if (memcmp(data + 4, "ftyp", 4) != 0)
@@ -1237,13 +1339,17 @@ __declspec(dllexport) int __stdcall IDP_OpenImage(void *openInfo, void **ppImage
     }
     memcpy(img->src, data, size);
     img->srcSize = size;
+    img->hash = content_hash64(img->src, img->srcSize);
+    say("  content hash=%08lX%08lX",
+        (unsigned long)(img->hash >> 32),
+        (unsigned long)(img->hash & 0xFFFFFFFFu));
 
     if (cache_take(img)) {
         *ppImage = img;
         return 0;
     }
 
-    int r = decode_primary(img);
+    int r = probe_primary(img);
     if (r) {
         if (img->pixels) free(img->pixels);
         if (img->pixels_white) free(img->pixels_white);
@@ -1302,7 +1408,7 @@ __declspec(dllexport) int __stdcall IDP_PageDecodeStart(void *h, void *pageDesc,
         return -5;
     if (pageDesc)
         say("IDP_PageDecodeStart page=%lu",
-            (unsigned long)*(DWORD *)((char *)pageDesc + 0x20));
+            (unsigned long)*(DWORD *)((char *)pageDesc + 0x04));
     if (out) {
         DWORD *q = (DWORD *)out;
         say("IDP_PageDecodeStart out=%p 00=%08lX 14=%lu 18=%lu 1C=%lu 20=%lu",
@@ -1344,9 +1450,16 @@ __declspec(dllexport) int __stdcall IDP_PageDecode(void *h, void *pageDesc, void
     if (!img || img->magic != HEIC_MAGIC || !out)
         return -5;
     if (pageDesc) {
-        DWORD p = *(DWORD *)((char *)pageDesc + 0x20);
-        if (p > 1)
+        DWORD p = *(DWORD *)((char *)pageDesc + 0x04);
+        if (p > 0)
             return -2;
+    }
+    if (!img->pixels) {
+        int r = decode_primary(img);
+        if (r) {
+            say("  lazy decode failed rc=%d", r);
+            return r;
+        }
     }
     if (!img->pixels)
         return -3;
@@ -1355,7 +1468,7 @@ __declspec(dllexport) int __stdcall IDP_PageDecode(void *h, void *pageDesc, void
     int conversion = (q[8] == 0 && q[9] == 0 && q[10] == 0);
     if (pageDesc)
         say("IDP_PageDecode page=%lu",
-            (unsigned long)*(DWORD *)((char *)pageDesc + 0x20));
+            (unsigned long)*(DWORD *)((char *)pageDesc + 0x04));
     say("IDP_PageDecode out=%p 20=%lu 24=%lu 28=%lu 2C=%lu 3C=%lu mode=%s",
         out, (unsigned long)q[8], (unsigned long)q[9],
         (unsigned long)q[10], (unsigned long)q[11], (unsigned long)q[15],

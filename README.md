@@ -6,15 +6,15 @@ Modern format support for the classic ACDSee 3.x (32-bit).
 
 ## 支持格式
 
-| 格式 | 发布包 | 说明 |
+| 格式 | 发布包（文件名带时间戳） | 说明 |
 |---|---|---|
-| WebP | `ACDSee3.1-webp-plugin-libwebp.zip` | 支持 alpha、无损；动画帧只显示首帧；不依赖系统 WebP 扩展 |
-| HEIC / HEIF | `ACDSee3.1-heic-plugin.zip` | 支持 alpha、ICC/NCLX 色彩、PQ/HLG 转 SDR；只显示主图 |
-| AVIF | `ACDSee3.1-avif-plugin.zip` | 8/10/12 bit、alpha、ICC/NCLX、PQ/HLG 转 SDR；只显示主图 |
-| JPEG XL | `ACDSee3.1-jxl-plugin.zip` | ICC/NCLX、HDR 色调映射、alpha；不支持动画与多页 |
-| DNG / 相机 RAW | `ACDSee3.1-raw-plugin.zip` | 覆盖 26 个常见 RAW/DNG 扩展名；实际支持范围取决于 LibRaw 0.22.3 |
-| SVG | `ACDSee3.1-svg-plugin.zip` | 仅渲染静态首帧；不执行脚本与动画；使用系统字体 |
-| 7z / ZIP / RAR | `ACDSee3.1-7z-plugin-exe.zip`<br>`ACDSee3.1-7z-plugin-dll.zip` | 归档浏览，可直接看包内图片；7-Zip 组件随包提供，无需另装；两个包二选一，不能同时安装 |
+| WebP | `ACDSee3.1-webp-plugin-libwebp-<YYYYMMDD-HHMMSS>.zip` | 支持 alpha、无损；动画帧只显示首帧；不依赖系统 WebP 扩展 |
+| HEIC / HEIF | `ACDSee3.1-heic-plugin-<YYYYMMDD-HHMMSS>.zip` | 支持 alpha、ICC/NCLX 色彩、PQ/HLG 转 SDR；只显示主图 |
+| AVIF | `ACDSee3.1-avif-plugin-<YYYYMMDD-HHMMSS>.zip` | 8/10/12 bit、alpha、ICC/NCLX、PQ/HLG 转 SDR；只显示主图 |
+| JPEG XL | `ACDSee3.1-jxl-plugin-<YYYYMMDD-HHMMSS>.zip` | ICC/NCLX、HDR 色调映射、alpha；不支持动画与多页 |
+| DNG / 相机 RAW | `ACDSee3.1-raw-plugin-<YYYYMMDD-HHMMSS>.zip` | 覆盖 26 个常见 RAW/DNG 扩展名；实际支持范围取决于 LibRaw 0.22.3 |
+| SVG | `ACDSee3.1-svg-plugin-<YYYYMMDD-HHMMSS>.zip` | 仅渲染静态首帧；不执行脚本与动画；使用系统字体 |
+| 7z / ZIP / RAR | `ACDSee3.1-7z-plugin-exe-<YYYYMMDD-HHMMSS>.zip`<br>`ACDSee3.1-7z-plugin-dll-<YYYYMMDD-HHMMSS>.zip` | 归档浏览，可直接看包内图片；7-Zip 组件随包提供，无需另装；两个包二选一，不能同时安装 |
 
 - 全部为**只读解码**，显示。
 - 透明图片在查看时显示为棋盘格，在格式转换时合成到白底。

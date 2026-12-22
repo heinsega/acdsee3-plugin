@@ -1168,10 +1168,9 @@ typedef struct {
     DWORD magic;
     char path[MAX_PATH];
     int has_path;
-    int has_mtime;
-    FILETIME mtime;
     BYTE *src;
     DWORD srcSize;
+    unsigned long long hash;
     UINT width;
     UINT height;
     UINT frames;
@@ -1227,10 +1226,8 @@ static void release_active_step(SvgImage *img)
 
 typedef struct {
     int valid;
-    char path[MAX_PATH];
     DWORD srcSize;
-    int has_mtime;
-    FILETIME mtime;
+    unsigned long long hash;
     UINT width;
     UINT height;
     BYTE *rgba;
@@ -1243,6 +1240,31 @@ static CRITICAL_SECTION g_cache_cs;
 static int g_cache_cs_ready;
 static ULONGLONG g_cache_stamp;
 
+static unsigned long long content_hash64(const void *data, size_t len)
+{
+    const unsigned char *p = (const unsigned char *)data;
+    unsigned long long h = 0x9E3779B97F4A7C15ULL ^ (unsigned long long)len;
+    while (len >= 8) {
+        unsigned long long v;
+        memcpy(&v, p, 8);
+        h ^= v;
+        h *= 0x9E3779B185EBCA87ULL;
+        h ^= h >> 29;
+        h *= 0xC2B2AE3D27D4EB4FULL;
+        p += 8;
+        len -= 8;
+    }
+    unsigned long long tail = 0;
+    for (int shift = 0; len; shift += 8, len--)
+        tail |= (unsigned long long)*p++ << shift;
+    h ^= tail;
+    h *= 0x9E3779B185EBCA87ULL;
+    h ^= h >> 32;
+    h *= 0xC2B2AE3D27D4EB4FULL;
+    h ^= h >> 29;
+    return h;
+}
+
 static DWORD dib_stride(UINT w, UINT bpp)
 {
     return ((((DWORD)w * bpp) + 31u) / 32u) * 4u;
@@ -1250,23 +1272,19 @@ static DWORD dib_stride(UINT w, UINT bpp)
 
 static int cache_key_match(const CacheEntry *e, const SvgImage *img)
 {
-    if (!e->valid || !img->has_path)
+    if (!e->valid || !img->src || img->srcSize == 0)
         return 0;
     if (e->srcSize != img->srcSize)
         return 0;
-    if (e->width != img->width || e->height != img->height)
+    if (e->hash != img->hash)
         return 0;
-    if (e->has_mtime != img->has_mtime)
-        return 0;
-    if (img->has_mtime && CompareFileTime(&e->mtime, &img->mtime) != 0)
-        return 0;
-    return lstrcmpiA(e->path, img->path) == 0;
+    return e->width == img->width && e->height == img->height;
 }
 
 static int cache_get(const SvgImage *img, BYTE **out)
 {
     *out = NULL;
-    if (!img->has_path || !g_cache_cs_ready)
+    if (!img->src || img->srcSize == 0 || !g_cache_cs_ready)
         return 0;
     EnterCriticalSection(&g_cache_cs);
     for (int i = 0; i < CACHE_SLOTS; i++) {
@@ -1314,7 +1332,7 @@ static DWORD cache_total_locked(void)
 
 static void cache_put(const SvgImage *img, const BYTE *rgba, DWORD bytes)
 {
-    if (!img->has_path || !rgba || !g_cache_cs_ready)
+    if (!img->src || img->srcSize == 0 || !rgba || !g_cache_cs_ready)
         return;
     if (bytes == 0 || bytes > CACHE_ENTRY_MAX)
         return;
@@ -1371,11 +1389,8 @@ static void cache_put(const SvgImage *img, const BYTE *rgba, DWORD bytes)
 
     CacheEntry *e = &g_cache[slot];
     e->valid = 1;
-    lstrcpynA(e->path, img->path, MAX_PATH);
     e->srcSize = img->srcSize;
-    e->has_mtime = img->has_mtime;
-    if (img->has_mtime)
-        e->mtime = img->mtime;
+    e->hash = img->hash;
     e->width = img->width;
     e->height = img->height;
     e->rgba = copy;
@@ -1849,11 +1864,6 @@ __declspec(dllexport) int __stdcall IDP_OpenImage(void *openInfo, void **ppImage
     if (path) {
         lstrcpynA(img->path, path, MAX_PATH);
         img->has_path = 1;
-        WIN32_FILE_ATTRIBUTE_DATA fad;
-        if (GetFileAttributesExA(path, GetFileExInfoStandard, &fad)) {
-            img->has_mtime = 1;
-            img->mtime = fad.ftLastWriteTime;
-        }
     }
 
     int rc = -1;
@@ -1876,11 +1886,15 @@ __declspec(dllexport) int __stdcall IDP_OpenImage(void *openInfo, void **ppImage
             } else {
                 memcpy(img->src, data, size);
                 img->srcSize = size;
+                img->hash = content_hash64(img->src, img->srcSize);
                 img->width = w;
                 img->height = h;
                 img->hasAlpha = 1;
                 img->placeholder = 0;
-                say("  -> svg_measure %ux%u bytes=%lu", w, h, (unsigned long)size);
+                say("  -> svg_measure %ux%u bytes=%lu hash=%08lX%08lX", w, h,
+                    (unsigned long)size,
+                    (unsigned long)(img->hash >> 32),
+                    (unsigned long)(img->hash & 0xFFFFFFFFull));
                 *ppImage = img;
                 return 0;
             }
@@ -1984,9 +1998,9 @@ __declspec(dllexport) int __stdcall IDP_PageDecodeStart(void *h, void *pageDesc,
     SvgImage *img = (SvgImage *)h;
     if (!img || img->magic != SVG_MAGIC)
         return -5;
-    DWORD page = pageDesc ? *(DWORD *)((char *)pageDesc + 0x20) : 0;
+    DWORD page = pageDesc ? *(DWORD *)((char *)pageDesc + 0x04) : 0;
     say("IDP_PageDecodeStart V15 page=%lu light-split", (unsigned long)page);
-    if (page > 1)
+    if (page > 0)
         return -2;
 
     /* V15: parse XML quickly, classify light/non-light, spawn async render
@@ -2353,8 +2367,8 @@ __declspec(dllexport) int __stdcall IDP_PageDecode(void *h, void *pageDesc, void
     if (!img || img->magic != SVG_MAGIC || !out)
         return -5;
     if (pageDesc) {
-        DWORD p = *(DWORD *)((char *)pageDesc + 0x20);
-        if (p > 1)
+        DWORD p = *(DWORD *)((char *)pageDesc + 0x04);
+        if (p > 0)
             return -2;
     }
 

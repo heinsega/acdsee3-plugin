@@ -480,7 +480,7 @@ extern "C" __declspec(dllexport) int __stdcall IDP_PageDecodeStart(void *h, void
         return -5;
     if (pageDesc)
         say("IDP_PageDecodeStart page=%lu",
-            (unsigned long)*(DWORD *)((char *)pageDesc + 0x20));
+            (unsigned long)*(DWORD *)((char *)pageDesc + 0x04));
     if (out) {
         DWORD *q = (DWORD *)out;
         say("IDP_PageDecodeStart out=%p 00=%08lX 14=%lu 18=%lu 1C=%lu 20=%lu",
@@ -526,8 +526,8 @@ extern "C" __declspec(dllexport) int __stdcall IDP_PageDecode(void *h, void *pag
     if (!img || img->magic != RAW_MAGIC || !out)
         return -5;
     if (pageDesc) {
-        DWORD p = *(DWORD *)((char *)pageDesc + 0x20);
-        if (p > 1)
+        DWORD p = *(DWORD *)((char *)pageDesc + 0x04);
+        if (p > 0)
             return -2;
     }
     if (!img->decoded) {
@@ -542,7 +542,7 @@ extern "C" __declspec(dllexport) int __stdcall IDP_PageDecode(void *h, void *pag
     int conversion = (q[8] == 0 && q[9] == 0 && q[10] == 0);
     if (pageDesc)
         say("IDP_PageDecode page=%lu",
-            (unsigned long)*(DWORD *)((char *)pageDesc + 0x20));
+            (unsigned long)*(DWORD *)((char *)pageDesc + 0x04));
     say("IDP_PageDecode out=%p 20=%lu 24=%lu 28=%lu 2C=%lu 3C=%lu mode=%s",
         out, (unsigned long)q[8], (unsigned long)q[9],
         (unsigned long)q[10], (unsigned long)q[11], (unsigned long)q[15],
